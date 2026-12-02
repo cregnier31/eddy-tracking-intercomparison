@@ -248,7 +248,7 @@ def main():
             ax.set_xticks(range(1, 10) if common else [1, 4, 7, 10, 13, 16, 19, 22, 25, 28])
             ax.set_ylim(bottom=0)
             ax.grid(alpha=.2)
-            ax.legend(fontsize=11, ncol=2)
+            ax.legend(fontsize=13, ncol=2)
             fig.tight_layout()
             fig.savefig(figdir / ("year2024_sixway_position_9d.png" if common else
                                   "year2024_sixway_position_full.png"), dpi=220)
@@ -283,7 +283,7 @@ def main():
                 else:
                     ax.axhline(0, color="gray", linewidth=1)
                 ax.grid(alpha=.2)
-                ax.legend(fontsize=11, ncol=2)
+                ax.legend(fontsize=13, ncol=2)
                 fig.tight_layout()
                 fig.savefig(figdir / f"year2024_sixway_{stem}_{'9d' if common else 'full'}.png", dpi=220)
                 plt.close(fig)
@@ -302,7 +302,7 @@ def main():
                 ax.set_xlim(1, 9)
                 ax.set_xticks(range(1, 10))
                 ax.grid(alpha=.2)
-                ax.legend(fontsize=11, ncol=2)
+                ax.legend(fontsize=13, ncol=2)
                 fig.tight_layout()
                 fig.savefig(figdir / f"year2024_sixway_{metric}.png", dpi=220)
                 plt.close(fig)
