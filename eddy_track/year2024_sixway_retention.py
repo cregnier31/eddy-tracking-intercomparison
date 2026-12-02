@@ -83,17 +83,21 @@ def plot(pooled, output, common, sources=None, labels=None, palette=None):
                 linewidth=2.5, marker="o", markersize=3.5, label=labels[label])
     ax.set_xlabel("Forecast day (day 1 = initialization)")
     ax.set_ylabel("Initially matched pairs still tracked (%)")
-    ax.set_title("Full year 2024 — Six-configuration tracking retention " +
+    ax.set_title("Full year 2024 — Tracking retention " +
                  ("(common 9 days)" if common else "(full horizons)"))
     ax.set_xlim(1, 9 if common else 28)
     ax.set_ylim(0, 105)
     ax.set_xticks(range(1, 10) if common else [1, 4, 7, 10, 14, 18, 21, 25, 28])
+    ax.tick_params(axis="both", labelsize=15)
+    ax.xaxis.label.set_size(16)
+    ax.yaxis.label.set_size(16)
+    ax.title.set_fontsize(17)
     ax.grid(alpha=.2)
     ax.legend(ncol=2, frameon=False, fontsize=13)
     fig.text(.5, .02,
              "Original matched track IDs only; both must have real positions; no rematching. "
              "52 weekly cycles, pooled by initial pair count.",
-             ha="center", fontsize=9)
+             ha="center", fontsize=11)
     fig.subplots_adjust(bottom=.18)
     filename = ("year2024_sixway_tracking_retention_9d.png" if common else
                 "year2024_sixway_tracking_retention_full.png")
