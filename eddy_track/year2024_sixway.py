@@ -12,6 +12,44 @@ import pandas as pd
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import xarray as xr
+from functools import lru_cache
+
+plt.rcParams.update({"xtick.labelsize": 15, "ytick.labelsize": 15,
+                     "axes.labelsize": 16, "axes.titlesize": 17})
+
+@lru_cache(maxsize=8)
+def amplitude_table(path):
+    """Read real track amplitudes, indexed by track ID and valid date."""
+    with xr.open_dataset(path) as ds:
+        amp = ds["amplitude"]
+        units = str(amp.attrs.get("units", "m")).strip().lower()
+        factor = {"m": 100, "meter": 100, "meters": 100, "metre": 100, "metres": 100,
+                  "cm": 1, "centimeter": 1, "centimeters": 1}.get(units)
+        if factor is None:
+            raise ValueError(f"{path}: unsupported amplitude units {units!r}")
+        frame = pd.DataFrame({"track": ds.track.values,
+                              "date": pd.to_datetime(ds.time.values).normalize(),
+                              "amplitude_cm": np.asarray(amp.values, dtype=float)*factor,
+                              "flag": ds.observation_flag.values})
+    frame = frame[frame.flag == 0].drop(columns="flag")
+    return frame.set_index(["track", "date"], verify_integrity=True).amplitude_cm
+
+def add_amplitude(pos, obs_dir, model_root, cycle, model):
+    pos = pos.copy()
+    pos["obs_amplitude_cm"] = np.nan
+    pos["model_amplitude_cm"] = np.nan
+    for pol in POLARITIES:
+        mask = pos.polarity == pol
+        dates = pd.to_datetime(pos.loc[mask, "date"]).dt.normalize()
+        for side, path in (("obs", obs_dir / f"{pol}.nc"),
+                           ("model", track_path(model_root, cycle, model, pol))):
+            keys = pd.MultiIndex.from_arrays([pos.loc[mask, f"{side}_track"], dates], names=["track", "date"])
+            pos.loc[mask, f"{side}_amplitude_cm"] = amplitude_table(path).reindex(keys).to_numpy()
+    pos["amplitude_bias_cm"] = pos.model_amplitude_cm - pos.obs_amplitude_cm
+    pos["amplitude_error_cm"] = pos.amplitude_bias_cm.abs()
+    return pos
+
 
 from eddy_track.compare_forecasts_obs import compare
 from eddy_track.ond2024_contingency import load_daily, match_day, scores
@@ -164,7 +202,7 @@ def main():
         summary_rows = []
         positions = []
         for cycle, _, _ in cycle_dates():
-            for label, (_, _, horizon) in SOURCES.items():
+            for label, (root_key, model, horizon) in SOURCES.items():
                 folder = out / cycle / label
                 summary = pd.read_csv(folder / "summary.csv")
                 summary["configuration"] = label
@@ -176,7 +214,7 @@ def main():
                 pos["forecast_day"] = pos["forecast_lead_day"].astype(int) + 1
                 if not pos["forecast_day"].between(1, horizon).all():
                     raise ValueError(f"Invalid forecast days: {folder}")
-                positions.append(pos)
+                positions.append(add_amplitude(pos, obs_dir, roots[root_key], cycle, model))
         captures = pd.concat(summary_rows, ignore_index=True)
         captures.to_csv(figdir / "year2024_sixway_initial_capture_by_cycle.csv", index=False)
         capture = captures.groupby("configuration", as_index=False)[
@@ -207,13 +245,48 @@ def main():
             ax.set_title("2024: configuration position error " +
                          ("(common 9 days)" if common else "(full horizons)"))
             ax.set_xlim(1, 9 if common else 28)
+            ax.set_xticks(range(1, 10) if common else [1, 4, 7, 10, 13, 16, 19, 22, 25, 28])
             ax.set_ylim(bottom=0)
             ax.grid(alpha=.2)
-            ax.legend(fontsize=9, ncol=2)
+            ax.legend(fontsize=11, ncol=2)
             fig.tight_layout()
             fig.savefig(figdir / ("year2024_sixway_position_9d.png" if common else
                                   "year2024_sixway_position_full.png"), dpi=220)
             plt.close(fig)
+        for metric, ylabel, stem in (
+            ("amplitude_error_cm", "Absolute amplitude error (cm)", "amplitude_error"),
+            ("amplitude_bias_cm", "Amplitude bias (model − AVISO, cm)", "amplitude_bias"),
+        ):
+            ampagg = allpos.dropna(subset=[metric]).groupby(
+                ["configuration", "forecast_day"], as_index=False)[metric].agg(
+                    count="count", median="median", mean="mean",
+                    q25=lambda x: x.quantile(.25), q75=lambda x: x.quantile(.75),
+                    rmse=lambda x: np.sqrt(np.mean(x**2)))
+            ampagg.to_csv(figdir / f"year2024_sixway_{stem}_by_day.csv", index=False)
+            for common in (True, False):
+                fig, ax = plt.subplots(figsize=(12, 7))
+                for label in SOURCES:
+                    sub = ampagg[ampagg.configuration == label].sort_values("forecast_day")
+                    if common:
+                        sub = sub[sub.forecast_day <= 9]
+                    ax.plot(sub.forecast_day, sub["median"], label=LABELS[label],
+                            color=PALETTE[label], linewidth=2, marker="o", markersize=4)
+                    ax.fill_between(sub.forecast_day, sub.q25, sub.q75,
+                                    color=PALETTE[label], alpha=.10)
+                ax.set_xlabel("Forecast day (day 1 = initialization)")
+                ax.set_ylabel(ylabel)
+                ax.set_title("2024: " + ylabel + (" (common 9 days)" if common else " (full horizons)"))
+                ax.set_xlim(1, 9 if common else 28)
+                ax.set_xticks(range(1, 10) if common else [1, 4, 7, 10, 13, 16, 19, 22, 25, 28])
+                if metric == "amplitude_error_cm":
+                    ax.set_ylim(bottom=0)
+                else:
+                    ax.axhline(0, color="gray", linewidth=1)
+                ax.grid(alpha=.2)
+                ax.legend(fontsize=11, ncol=2)
+                fig.tight_layout()
+                fig.savefig(figdir / f"year2024_sixway_{stem}_{'9d' if common else 'full'}.png", dpi=220)
+                plt.close(fig)
         contingency_path = figdir / "year2024_sixway_contingency_by_day.csv"
         if contingency_path.is_file():
             byday = pd.read_csv(contingency_path)
@@ -229,7 +302,7 @@ def main():
                 ax.set_xlim(1, 9)
                 ax.set_xticks(range(1, 10))
                 ax.grid(alpha=.2)
-                ax.legend(fontsize=9, ncol=2)
+                ax.legend(fontsize=11, ncol=2)
                 fig.tight_layout()
                 fig.savefig(figdir / f"year2024_sixway_{metric}.png", dpi=220)
                 plt.close(fig)
