@@ -89,7 +89,7 @@ def plot(pooled, output, common, sources=None, labels=None, palette=None):
     ax.set_ylim(0, 105)
     ax.set_xticks(range(1, 10) if common else [1, 4, 7, 10, 14, 18, 21, 25, 28])
     ax.grid(alpha=.2)
-    ax.legend(ncol=2, frameon=False, fontsize=9)
+    ax.legend(ncol=2, frameon=False, fontsize=13)
     fig.text(.5, .02,
              "Original matched track IDs only; both must have real positions; no rematching. "
              "52 weekly cycles, pooled by initial pair count.",
