@@ -39,7 +39,13 @@ def reg_date(string_to_find_date_in):
     # really handonline regex finder: https://regex101.com/#python
     # pour OSSE
 
-    return re.search(r"[0-9]{8}", string_to_find_date_in).group()
+    filename = os.path.basename(os.fspath(string_to_find_date_in))
+    match = re.search(r"(?<![0-9])[0-9]{8}(?![0-9])", filename)
+    if match is None:
+        raise ValueError(f"No YYYYMMDD date in filename: {filename}")
+    value = match.group()
+    datetime.strptime(value, "%Y%m%d")
+    return value
 #
 # ---------------------------------
 #  Eddy detection / each input file
